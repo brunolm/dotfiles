@@ -33,7 +33,7 @@ F4:: SendChat("^{Enter}{Home}{Delete}/invite {Enter}")
 }
 
 ^!+t:: {
-    exe := 'C:\BrunoLM\Games\PoE\awakened-poe-trade.exe'
+    exe := 'C:\BrunoLM\Games\PoE\' (IsPoe1Active() ? 'awakened-poe-trade.exe' : 'exiled-exchange-2.exe')
     if !FileExist(exe) {
         ShowError("File not found:`n" exe)
         return
@@ -59,8 +59,8 @@ F4:: SendChat("^{Enter}{Home}{Delete}/invite {Enter}")
     F2 — /leave
     F3 — Type "ty" reply to last whisper (Enter to send)
     F4 — /invite last whisper
-    Ctrl+Shift+Alt+D — Download tools
-    Ctrl+Shift+Alt+T — Launch Awakened PoE Trade
+    Ctrl+Shift+Alt+D — Download filters and trade overlay
+    Ctrl+Shift+Alt+T — Launch Awakened PoE Trade (PoE 1) / Exiled Exchange 2 (PoE 2)
     Ctrl+Shift+Alt+E — Open filter folder in VS Code
     Ctrl+Shift+Alt+/ — Show this help
     )", "PoE Hotkeys")
