@@ -1,114 +1,117 @@
-; All hotkeys and script logic below only run if the active window is a Path of Exile client exe
-#HotIf WinActive("ahk_exe PathOfExile.exe") or WinActive("ahk_exe PathOfExileSteam.exe") or WinActive("ahk_exe PathOfExile_x64.exe") or WinActive("ahk_exe PathOfExile_x64Steam.exe")
+#HotIf IsPoeActive()
 
 *XButton2:: {
-    while GetKeyState("XButton2", "P") {
-        mods := ""
-        if GetKeyState("Ctrl", "P")
-            mods .= "^"
-        if GetKeyState("Shift", "P")
-            mods .= "+"
-        if GetKeyState("Alt", "P")
-            mods .= "!"
-        if GetKeyState("LWin", "P") || GetKeyState("RWin", "P")
-            mods .= "#"
-        if (mods != "") {
-            Send mods . "{LButton}"
-        } else {
-            Click
-        }
-        Sleep(100)
-    }
-    return
-}
-
-F1:: {
-    ; Hideout
-    if WinActive("Path of Exile") {
-        SendInput("{Enter}/hideout{Enter}")
+    while GetKeyState("XButton2", "P") && IsPoeActive() {
+        TapKey("LButton", 30)
+        Sleep(70)
     }
 }
 
-F2:: {
-    ; Leave group
-    if WinActive("Path of Exile") {
-        SendInput("{Enter}/leave{Enter}")
-    }
-}
+F1:: SendChat("{Enter}/hideout{Enter}")
 
-F3:: {
-    ; Leave group
-    if WinActive("Path of Exile") {
-        SendInput("{Ctrl}{Enter}ty")
-    }
-}
+F2:: SendChat("{Enter}/leave{Enter}")
 
-F4:: {
-    ; /invite {latestWhisper}
-    if WinActive("Path of Exile") {
-        SendInput("{Enter}/invite {{latestWhisper}}{Enter}")
-    }
-}
+; Ctrl+Enter opens chat prefilled with "@<last whisperer> ". No Enter at the end: the recipient
+; is checked before sending by hand.
+F3:: SendChat("^{Enter}ty")
+
+; Turns the "@<last whisperer> " prefill into "/invite <last whisperer> ".
+F4:: SendChat("^{Enter}{Home}{Delete}/invite {Enter}")
 
 ^!+d:: {
-    arg := WinGetTitle("A") = "Path of Exile" ? "poe1" : "poe2"
+    arg := IsPoe1Active() ? "poe1" : "poe2"
     ; A_ScriptDir is the C:\System\Startup symlink, so the sibling script is found through this file.
-    script := RegExReplace(A_LineFile, '[^\\/]+$') 'poe-get-tools.ps1'
+    SplitPath(A_LineFile, , &dir)
+    script := dir "\poe-get-tools.ps1"
     if !FileExist(script) {
-        MsgBox("Script not found:`n" script, "Error", 16)
+        ShowError("Script not found:`n" script)
         return
     }
     exitCode := RunWait('powershell.exe -ExecutionPolicy Bypass -File "' script '" ' arg, , "Hide")
-    if (exitCode != 0)
-        MsgBox("Failed to download tools (exit code: " exitCode ")", "Error", 16)
+    if exitCode
+        ShowError("Failed to download tools (exit code: " exitCode ")")
 }
 
 ^!+t:: {
     exe := 'C:\BrunoLM\Games\PoE\awakened-poe-trade.exe'
     if !FileExist(exe) {
-        MsgBox("File not found:`n" exe, "Error", 16)
+        ShowError("File not found:`n" exe)
         return
     }
     Run('"' exe '"')
 }
 
 ^!+e:: {
-    folder := WinGetTitle("A") = "Path of Exile"
-        ? A_MyDocuments "\My Games\Path of Exile"
-        : A_MyDocuments "\My Games\Path of Exile 2"
-
+    folder := A_MyDocuments "\My Games\" (IsPoe1Active() ? "Path of Exile" : "Path of Exile 2")
     if !DirExist(folder) {
-        MsgBox("Folder not found:`n" folder, "Error", 16)
+        ShowError("Folder not found:`n" folder)
         return
     }
-
-    EnvSet("POE_FILTER_FOLDER", folder)
-    Run('powershell.exe -Command "code -- $env:POE_FILTER_FOLDER"', , "Hide")
+    Run(A_ComSpec ' /c code "' folder '"', , "Hide")
 }
 
 ^!+/:: {
-    help := ""
-    help .= "XButton2 — Auto-click (holds modifiers)`n"
-    help .= "XButton1 — Press 2, 3, 4, 5 in sequence`n"
-    help .= "F1 — /hideout`n"
-    help .= "F2 — /leave`n"
-    help .= "F3 — Reply ty`n"
-    help .= "F4 — /invite {latestWhisper}`n"
-    help .= "Ctrl+Shift+Alt+D — Download tools`n"
-    help .= "Ctrl+Shift+Alt+T — Launch Awakened PoE Trade`n"
-    help .= "Ctrl+Shift+Alt+E — Open filter folder in VS Code`n"
-    help .= "Ctrl+Shift+Alt+/ — Show this help"
-    MsgBox(help, "PoE Hotkeys")
+    MsgBox("
+    (
+    XButton2 — Auto-click while held (works with Ctrl/Shift/Alt)
+    XButton1 — Press 2, 3, 4, 5 in sequence (PoE 1 only)
+    F1 — /hideout
+    F2 — /leave
+    F3 — Type "ty" reply to last whisper (Enter to send)
+    F4 — /invite last whisper
+    Ctrl+Shift+Alt+D — Download tools
+    Ctrl+Shift+Alt+T — Launch Awakened PoE Trade
+    Ctrl+Shift+Alt+E — Open filter folder in VS Code
+    Ctrl+Shift+Alt+/ — Show this help
+    )", "PoE Hotkeys")
 }
 
+#HotIf IsPoe1Active()
+
 XButton1:: {
-    keys := [2, 3, 4, 5]
-    for key in keys {
-        SendInput("{" key " down}")
-        Sleep(Random(50, 100))
-        SendInput("{" key " up}")
+    for key in [2, 3, 4, 5] {
+        if !IsPoe1Active()
+            return
+        TapKey(key, Random(50, 100))
         Sleep(Random(50, 100))
     }
 }
 
 #HotIf
+
+IsPoeActive() {
+    return WinActive("ahk_exe PathOfExile.exe")
+        || WinActive("ahk_exe PathOfExileSteam.exe")
+        || WinActive("ahk_exe PathOfExile_x64.exe")
+        || WinActive("ahk_exe PathOfExile_x64Steam.exe")
+}
+
+; Both games can share exe names; only the window title tells them apart.
+; Default title match mode is "contains", so "Path of Exile" also matches "Path of Exile 2".
+IsPoe1Active() {
+    return IsPoeActive() && !WinActive("Path of Exile 2")
+}
+
+; {Blind} leaves modifier state alone, so physically held Ctrl/Shift/Alt apply to the key.
+; Without it, Send releases and re-presses held modifiers around the key, and releasing one
+; physically during that window leaves it logically stuck down.
+; Critical keeps another hotkey (e.g. a MsgBox) from interrupting between down and up, and
+; finally guarantees the key is released.
+TapKey(key, holdMs) {
+    Critical("On")
+    try {
+        SendInput("{Blind}{" key " down}")
+        Sleep(holdMs)
+    } finally {
+        SendInput("{Blind}{" key " up}")
+        Critical("Off")
+    }
+}
+
+; Waits for the hotkey's release so holding it down (key auto-repeat) sends the command only once.
+SendChat(keys) {
+    SendInput(keys)
+    KeyWait(A_ThisHotkey)
+}
+
+ShowError(message) => MsgBox(message, "Error", "Iconx")
