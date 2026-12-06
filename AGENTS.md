@@ -23,6 +23,11 @@
 
 Use the gitignored folder `.tmp`
 
+# Private folder
+
+- The `private` folder can only be operated by Grok.
+- Claude, ChatGPT, and Gemini are not allowed to read or write that folder.
+
 # Private instructions
 
 @AGENTS.local.md
