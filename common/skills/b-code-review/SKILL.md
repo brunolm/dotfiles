@@ -242,7 +242,7 @@ End with the one-line summary. No closing paragraph, no restating what the diff 
 
 ## HTML report
 
-Every run also produces an HTML report, whether it reviews one target or several. The report lets the user tick off each target and each finding as looked at (saved in the browser's localStorage), filter by severity, and click a row's headline to open a modal with that target's full summary and findings.
+Every run also produces an HTML report, whether it reviews one target or several. The report lets the user tick off each target and each finding as looked at (saved in the browser's localStorage), filter by severity, and click a row's headline to open a modal with that target's full summary and findings. Target sections below the table show as tabs, one at a time: clicking a table row or a tab switches the visible section. The build adds copy buttons to each section's `<h2>`: the target ID, plus (for PRs) the `/b-code-review-post <ID>; approve; yes post` and `…; request changes; yes post` commands.
 
 The bundled files live in this skill's `report/` folder: `build.py` (assembler), `style.css` (the only classes fragments may use), and `section-example.html` (structure to match).
 

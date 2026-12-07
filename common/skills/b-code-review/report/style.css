@@ -63,3 +63,11 @@ dialog.detail .head h2{margin:0}dialog.detail .body{padding:14px 20px 20px}dialo
 dialog.detail .close{all:unset;cursor:pointer;font-size:20px;line-height:1;color:var(--muted);padding:2px 6px}dialog.detail .close:hover{color:var(--fg)}
 dialog.detail .counts{display:flex;gap:14px;flex-wrap:wrap;color:var(--muted);font-size:12.5px;margin:0 0 12px}
 dialog.detail .finding.done{opacity:1}dialog.detail .finding.done p,dialog.detail .finding.done .tldr{text-decoration:none}
+tr[data-slug]{cursor:pointer}tr.active td{background:color-mix(in srgb,var(--minor) 9%,var(--card))}tr.active td:first-child{box-shadow:inset 3px 0 var(--minor)}
+.tabs{display:flex;gap:4px;flex-wrap:wrap;margin:0 0 -1px;position:relative;z-index:1}
+.tab{all:unset;cursor:pointer;display:inline-flex;gap:8px;align-items:center;padding:7px 12px;border:1px solid var(--line);border-radius:8px 8px 0 0;background:var(--bg);color:var(--muted)}
+.tab.done{opacity:.55}.tab:hover{color:var(--fg)}.tab:focus-visible{outline:2px solid var(--minor);outline-offset:-2px}.tab.active{background:var(--card);color:var(--fg);border-bottom-color:var(--card)}
+.panels>section.pr{display:none}.panels>section.pr.active{display:block}.tabs+.panels>section.pr{border-top-left-radius:0}
+.copies{display:inline-flex;gap:6px;margin-left:auto}
+button.copy{all:unset;cursor:pointer;font-size:11.5px;font-weight:600;padding:2px 9px;border:1px solid var(--line);border-radius:6px;background:var(--code);color:var(--muted);white-space:nowrap}
+button.copy:hover,button.copy:focus-visible{color:var(--fg);border-color:var(--muted)}

@@ -70,7 +70,19 @@ def load_targets(work):
 
 def prepare_section(section, data):
     section = section.replace('<details class="part" open>', '<details class="part">')
+    section = section.replace("</h2>", copy_buttons(str(data["id"])) + "</h2>", 1)
     return re.sub(r'(<p class="lede">.*?</p>)', lambda m: m.group(1) + where_html(data.get("where")), section, count=1, flags=re.S)
+
+
+def copy_buttons(target_id):
+    copies = [("Copy ID", target_id)]
+    if target_id.isdigit():
+        copies += [
+            ("Copy approve", f"/b-code-review-post {target_id}; approve; yes post"),
+            ("Copy request changes", f"/b-code-review-post {target_id}; request changes; yes post"),
+        ]
+    buttons = "".join(f'<button class="copy" data-copy="{e(text)}" title="{e(text)}">{name}</button>' for name, text in copies)
+    return f'<span class="copies">{buttons}</span>'
 
 
 def where_html(rows):
@@ -91,6 +103,7 @@ def render_page(title, store, targets, missing, totals, me):
     has_mine = any(t["mine"] is not None for t in targets)
     rows = "\n".join(render_row(t, has_mine) for t in targets)
     sections = "\n".join(t["section"] for t in targets)
+    tabs = f'<div class="tabs" role="tablist" aria-label="Reviewed targets">{"".join(render_tab(t) for t in targets)}</div>' if len(targets) > 1 else ""
     targets_line = ", ".join(e(label(t)) for t in targets)
     mine_kpi = f'<div class="kpi"><b>{sum(t["mine"] or 0 for t in targets)}</b><span>My reviews posted</span></div>' if has_mine else ""
     mine_th = "<th>My reviews</th>" if has_mine else ""
@@ -116,7 +129,10 @@ def render_page(title, store, targets, missing, totals, me):
 <label><input type="checkbox" data-filter="nit" checked> Nit</label>
 <label><input type="checkbox" id="hide-done"> Hide done findings</label>
 </div>
+{tabs}
+<div class="panels">
 {sections}
+</div>
 <dialog class="detail" id="detail"><div class="head"><h2 id="detail-title"></h2><button class="close" id="detail-close" aria-label="Close" autofocus>×</button></div><div class="body" id="detail-body"></div></dialog>
 </main>
 <script>{SCRIPT.replace("__STORE__", json.dumps(store))}</script>
@@ -143,6 +159,14 @@ def render_row(t, has_mine):
     )
 
 
+def render_tab(t):
+    d, slug = t["data"], t["slug"]
+    return (
+        f'<button class="tab" role="tab" data-slug="{e(slug)}" aria-controls="{e(slug)}" title="{e(d.get("title", ""))}">'
+        f'<span class="mono">{e(label(t))}</span> <span class="pill {e(d.get("tone", "ok"))}">{e(d.get("verdict", ""))}</span></button>'
+    )
+
+
 def flagged(targets, key, name):
     hit = [t for t in targets if t["data"].get(key)]
     if not hit:
@@ -159,6 +183,28 @@ const STORE = __STORE__;
 const state = JSON.parse(localStorage.getItem(STORE) || "{}");
 const hideDone = document.getElementById("hide-done");
 const dialog = document.getElementById("detail");
+const ACTIVE_KEY = STORE + ":active";
+const slugs = [...document.querySelectorAll(".panels > section.pr")].map((s) => s.id);
+const tabs = [...document.querySelectorAll(".tab")];
+
+function activate(slug) {
+  if (!slugs.includes(slug)) return false;
+  document.querySelectorAll(".panels > section.pr").forEach((s) => s.classList.toggle("active", s.id === slug));
+  document.querySelectorAll("tr[data-slug]").forEach((r) => r.classList.toggle("active", r.dataset.slug === slug));
+  tabs.forEach((b) => {
+    const on = b.dataset.slug === slug;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on);
+    b.tabIndex = on ? 0 : -1;
+  });
+  localStorage.setItem(ACTIVE_KEY, slug);
+  return true;
+}
+
+function scrollToPanel(slug) {
+  history.replaceState(null, "", "#" + slug);
+  document.getElementById(slug).scrollIntoView({ behavior: "smooth", block: "start" });
+}
 
 function render() {
   const sevOn = Object.fromEntries([...document.querySelectorAll("[data-filter]")].map((cb) => [cb.dataset.filter, cb.checked]));
@@ -168,7 +214,10 @@ function render() {
     el.classList.toggle("done", done);
     el.classList.toggle("hidden", sevOn[el.dataset.sev] === false || (hideDone.checked && done));
   });
-  document.querySelectorAll("input.pr-track").forEach((cb) => cb.closest("tr").classList.toggle("done", cb.checked));
+  document.querySelectorAll("input.pr-track").forEach((cb) => {
+    cb.closest("tr").classList.toggle("done", cb.checked);
+    document.querySelector('.tab[data-slug="' + CSS.escape(cb.dataset.key) + '"]')?.classList.toggle("done", cb.checked);
+  });
   let all = 0, doneAll = 0;
   document.querySelectorAll(".pr-progress").forEach((el) => {
     const f = [...document.querySelectorAll("#" + CSS.escape(el.dataset.slug) + " .finding input.track")];
@@ -178,6 +227,18 @@ function render() {
   });
   const prDone = document.querySelectorAll("input.pr-track:checked").length;
   document.getElementById("progress").innerHTML = "<b>" + prDone + "/" + document.querySelectorAll("input.pr-track").length + "</b> targets looked at · <b>" + doneAll + "/" + all + "</b> findings done";
+}
+
+async function copyText(button) {
+  const label = button.textContent;
+  try {
+    await navigator.clipboard.writeText(button.dataset.copy);
+    button.textContent = "Copied";
+  } catch {
+    button.textContent = "Copy failed";
+  } finally {
+    setTimeout(() => { button.textContent = label; }, 1200);
+  }
 }
 
 function openDetail(slug) {
@@ -214,6 +275,30 @@ hideDone.addEventListener("change", render);
 document.querySelectorAll("button.headline").forEach((b) => b.addEventListener("click", () => openDetail(b.dataset.slug)));
 document.getElementById("detail-close").addEventListener("click", () => dialog.close());
 dialog.addEventListener("click", (ev) => { if (ev.target === dialog) dialog.close(); });
+document.querySelectorAll("tr[data-slug]").forEach((tr) => tr.addEventListener("click", () => activate(tr.dataset.slug)));
+document.querySelectorAll("button.copy").forEach((b) => b.addEventListener("click", () => copyText(b)));
+tabs.forEach((b, i) => {
+  b.addEventListener("click", () => activate(b.dataset.slug));
+  b.addEventListener("keydown", (ev) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[ev.key];
+    if (!step) return;
+    const next = tabs[(i + step + tabs.length) % tabs.length];
+    activate(next.dataset.slug);
+    next.focus();
+  });
+});
+// Hash links target hidden panels, so the browser can't scroll to them on its own; links inside the table only select.
+document.addEventListener("click", (ev) => {
+  const a = ev.target.closest('a[href^="#"]');
+  if (!a) return;
+  const slug = decodeURIComponent(a.getAttribute("href").slice(1));
+  if (!activate(slug)) return;
+  ev.preventDefault();
+  if (!a.closest("tr[data-slug]")) scrollToPanel(slug);
+});
+const hashSlug = decodeURIComponent(location.hash.slice(1));
+if (activate(hashSlug)) scrollToPanel(hashSlug);
+else activate(localStorage.getItem(ACTIVE_KEY)) || activate(slugs[0]);
 render();
 """
 
