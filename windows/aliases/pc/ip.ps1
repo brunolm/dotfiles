@@ -36,12 +36,13 @@ function pi {
     $statusCounts = [ordered]@{}
     $times = [System.Collections.Generic.List[int]]::new()
     $total = 0
+    $quit = $false
 
     Clear-Host
     [Console]::CursorVisible = $false
 
     try {
-        while ($true) {
+        while (-not $quit) {
             $total++
             $time = $null
             $status = $null
@@ -79,7 +80,7 @@ function pi {
             $sep = "$gray$('─' * [Math]::Min(60, $width))$reset"
 
             $output = [System.Collections.Generic.List[string]]::new()
-            $output.Add("$bold${cyan}Pinging$reset $cyan$Target$reset  $gray(sent: $bold$total$reset$gray)  press ${bold}r$reset$gray to reset$reset")
+            $output.Add("$bold${cyan}Pinging$reset $cyan$Target$reset  $gray(sent: $bold$total$reset$gray)  press ${bold}r$reset$gray to reset, ${bold}q$reset$gray to quit$reset")
             $output.Add($sep)
             foreach ($l in $history.ToArray()) { $output.Add($l) }
             for ($i = $history.Count; $i -lt 10; $i++) { $output.Add("") }
@@ -109,12 +110,16 @@ function pi {
             while ([Environment]::TickCount -lt $deadline) {
                 if ([Console]::KeyAvailable) {
                     $key = [Console]::ReadKey($true)
-                    if ($key.KeyChar -eq 'r' -or $key.KeyChar -eq 'R') {
+                    if ($key.Key -eq 'R') {
                         $history.Clear()
                         $statusCounts.Clear()
                         $times.Clear()
                         $total = 0
                         Clear-Host
+                        break
+                    }
+                    if ($key.Key -eq 'Q') {
+                        $quit = $true
                         break
                     }
                 }
