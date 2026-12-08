@@ -53,3 +53,5 @@
 	path = git-xet
 	args = transfer
 	concurrent = true
+[credential "https://gitgud.io"]
+	provider = generic
