@@ -221,10 +221,11 @@
   "tui": "fullscreen",
   "voice": {
     "enabled": true,
-    "mode": "hold"
+    "mode": "tap"
   },
   "autoMemoryEnabled": false,
   "theme": "dark",
+  "switchModelsOnFlag": false,
   "remoteControlAtStartup": false,
   "skipAutoPermissionPrompt": true,
   "autoMode": {
@@ -233,6 +234,5 @@
       "Calling any mcp__input__ tool that sends input (click, move, drag, scroll, type, press keys). These drive the real mouse and keyboard. Only proceed when the user asked for that action; never on your own initiative, and never to unblock yourself or work around a failed tool."
     ]
   },
-  "voiceEnabled": true,
-  "switchModelsOnFlag": false
+  "voiceEnabled": true
 }

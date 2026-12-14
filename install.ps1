@@ -106,6 +106,7 @@
   $claudeDir = Join-Path $home_ ".claude"
   New-Link (Join-Path $claudeDir "CLAUDE.md") (Join-Path $PSScriptRoot "common\.claude\CLAUDE.md")
   New-Link (Join-Path $claudeDir "settings.json") (Join-Path $PSScriptRoot "common\.claude\settings.json")
+  New-Link (Join-Path $claudeDir "keybindings.json") (Join-Path $PSScriptRoot "common\.claude\keybindings.json")
   New-SkillLinks (Join-Path $claudeDir "skills")
   New-Link (Join-Path $claudeDir "hooks") (Join-Path $PSScriptRoot "common\.claude\hooks")
   New-Link (Join-Path $claudeDir "mcp") (Join-Path $PSScriptRoot "common\.claude\mcp")
