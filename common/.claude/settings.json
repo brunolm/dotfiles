@@ -225,7 +225,7 @@
   },
   "autoMemoryEnabled": false,
   "theme": "dark",
-  "remoteControlAtStartup": true,
+  "remoteControlAtStartup": false,
   "skipAutoPermissionPrompt": true,
   "autoMode": {
     "soft_deny": [
