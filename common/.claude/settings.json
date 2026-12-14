@@ -201,6 +201,7 @@
       }
     }
   },
+  "feedbackDrafts": "off",
   "effortLevel": "high",
   "modelSettings": {
     "claude-fable-5-1": {
@@ -233,5 +234,5 @@
     ]
   },
   "voiceEnabled": true,
-  "feedbackDrafts": "off"
+  "switchModelsOnFlag": false
 }
