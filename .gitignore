@@ -20,6 +20,9 @@ keys/bin
 
 /backup/
 
+# GitLab Runner shell checkout when the runner is started from this repo
+/builds/
+
 # GPG key backup files — never commit these, regardless of location
 public.asc
 secret.asc
