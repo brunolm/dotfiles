@@ -1,19 +1,21 @@
 param(
   [Parameter(Mandatory = $true, Position = 0)]
   [ValidateSet("poe1", "poe2")]
-  [string]$target
+  [string]$target,
+  [string]$StatusDir
 )
 
 function Invoke-PoeTools {
   param(
     [Parameter(Mandatory = $true)]
     [ValidateSet("poe1", "poe2")]
-    [string]$Target
+    [string]$Target,
+    [string]$StatusDir
   )
 
   $jobs = @(
-    Start-ToolJob -FunctionName "Get-PoeFilters" -Target $Target
-    Start-ToolJob -FunctionName "Get-TradeOverlay" -Target $Target
+    Start-ToolJob -FunctionName "Get-PoeFilters" -Target $Target -StatusDir $StatusDir
+    Start-ToolJob -FunctionName "Get-TradeOverlay" -Target $Target -StatusDir $StatusDir
   )
 
   Wait-Job -Job $jobs | Out-Null
@@ -56,26 +58,30 @@ function New-TempDir {
   return (New-Item -ItemType Directory -Path $path).FullName
 }
 
-function Show-Notification {
+# Each tool writes its latest step to its own file in -StatusDir, which poe.ahk2 polls to show progress.
+function Set-ToolStatus {
   param(
+    [string]$Path,
+    [Parameter(Mandatory = $true)]
+    [string]$Label,
     [Parameter(Mandatory = $true)]
     [string]$Text,
-    [string]$Title = "PoE Tools",
-    [int]$TimeoutMs = 2500
+    [switch]$Failed
   )
 
-  Add-Type -AssemblyName System.Windows.Forms
-  Add-Type -AssemblyName System.Drawing
+  $line = "${Label}: $Text"
+  if ($Failed) {
+    Write-Error $line
+  }
+  else {
+    Write-Host $line -ForegroundColor Cyan
+  }
 
-  $notifyIcon = New-Object System.Windows.Forms.NotifyIcon
-  $notifyIcon.Icon = [System.Drawing.SystemIcons]::Information
-  $notifyIcon.BalloonTipIcon = [System.Windows.Forms.ToolTipIcon]::Info
-  $notifyIcon.BalloonTipTitle = $Title
-  $notifyIcon.BalloonTipText = $Text
-  $notifyIcon.Visible = $true
-  $notifyIcon.ShowBalloonTip($TimeoutMs)
-  Start-Sleep -Milliseconds $TimeoutMs
-  $notifyIcon.Dispose()
+  if (-not $Path) {
+    return
+  }
+  # Progress is cosmetic: a write that races the reader must not fail the download.
+  Set-Content -Path $Path -Value $line -Encoding utf8 -ErrorAction SilentlyContinue
 }
 
 # Jobs run in a fresh session, so the functions they call are re-declared there from their source.
@@ -84,30 +90,34 @@ function Start-ToolJob {
     [Parameter(Mandatory = $true)]
     [string]$FunctionName,
     [Parameter(Mandatory = $true)]
-    [string]$Target
+    [string]$Target,
+    [string]$StatusDir
   )
 
+  $statusFile = if ($StatusDir) { Join-Path $StatusDir "$FunctionName.txt" }
   $definitions = @{}
-  foreach ($name in "Show-Notification", "New-TempDir", $FunctionName) {
+  foreach ($name in "Set-ToolStatus", "New-TempDir", $FunctionName) {
     $definitions[$name] = (Get-Item "Function:\$name").ScriptBlock.ToString()
   }
 
   Start-Job -Name $FunctionName -ScriptBlock {
-    param($Definitions, $FunctionName, $Target)
+    param($Definitions, $FunctionName, $Target, $StatusFile)
     foreach ($entry in $Definitions.GetEnumerator()) {
       Set-Item -Path "Function:\$($entry.Key)" -Value $entry.Value
     }
-    & $FunctionName -Target $Target
-  } -ArgumentList $definitions, $FunctionName, $Target
+    & $FunctionName -Target $Target -StatusFile $StatusFile
+  } -ArgumentList $definitions, $FunctionName, $Target, $statusFile
 }
 
 function Get-PoeFilters {
   param(
     [Parameter(Mandatory = $true)]
     [ValidateSet("poe1", "poe2")]
-    [string]$Target
+    [string]$Target,
+    [string]$StatusFile
   )
 
+  $status = @{ Path = $StatusFile; Label = "Filter" }
   $targetDir = switch ($Target) {
     "poe1" { Join-Path $env:USERPROFILE "Documents\My Games\Path of Exile" }
     "poe2" { Join-Path $env:USERPROFILE "Documents\My Games\Path of Exile 2" }
@@ -121,37 +131,36 @@ function Get-PoeFilters {
   $repoName = $repo.Split('/')[-1]
 
   if (-not (Test-Path -Path $targetDir)) {
-    Write-Error "Target directory does not exist: $targetDir"
+    Set-ToolStatus @status -Failed -Text "Target directory does not exist: $targetDir"
     return 1
   }
 
-  Write-Host "Fetching releases from $repo..." -ForegroundColor Cyan
+  Set-ToolStatus @status -Text "Fetching releases from $repo..."
   $releases = gh release list --repo $repo --json "tagName,name" --limit 10 | ConvertFrom-Json
 
   # Alpha versions have an 'a' in the tag name
   $latestNonAlpha = $releases | Where-Object { $_.tagName -notmatch '[aA]' } | Select-Object -First 1
 
   if ($null -eq $latestNonAlpha) {
-    Write-Error "No non-alpha releases found"
+    Set-ToolStatus @status -Failed -Text "No non-alpha releases found"
     return 1
   }
 
   $version = $latestNonAlpha.tagName
-  Write-Host "Latest non-alpha release: $version ($($latestNonAlpha.name))" -ForegroundColor Green
 
   $workDir = New-TempDir
   try {
     $zipFile = Join-Path $workDir "filters.zip"
     $extractDir = Join-Path $workDir "filters"
 
-    Write-Host "`nDownloading .zip file..." -ForegroundColor Cyan
+    Set-ToolStatus @status -Text "Downloading $version..."
     gh release download $version --repo $repo --archive=zip -O $zipFile
     if ($LASTEXITCODE -ne 0) {
-      Write-Error "Download failed for $repo $version"
+      Set-ToolStatus @status -Failed -Text "Download failed for $repo $version"
       return 1
     }
 
-    Write-Host "Extracting files..." -ForegroundColor Cyan
+    Set-ToolStatus @status -Text "Extracting $version..."
     Expand-Archive -Path $zipFile -DestinationPath $extractDir -Force
 
     # The source archive wraps everything in a <repoName>-<version> folder
@@ -160,7 +169,7 @@ function Get-PoeFilters {
     Select-Object -First 1
 
     if ($null -eq $releaseFolder) {
-      Write-Error "No extracted $repoName-* folder found under $extractDir"
+      Set-ToolStatus @status -Failed -Text "No extracted $repoName-* folder found under $extractDir"
       return 1
     }
 
@@ -168,7 +177,7 @@ function Get-PoeFilters {
     $filterFiles = Get-ChildItem -Path $releaseFolder.FullName -File -Filter "*.filter"
 
     if ($filterFiles.Count -eq 0) {
-      Write-Error "No .filter files found directly under $($releaseFolder.FullName)"
+      Set-ToolStatus @status -Failed -Text "No .filter files found directly under $($releaseFolder.FullName)"
       return 1
     }
 
@@ -178,9 +187,7 @@ function Get-PoeFilters {
     Remove-Item -Path $workDir -Recurse -Force -ErrorAction SilentlyContinue
   }
 
-  $message = "Copied $($filterFiles.Count) .filter file(s) to: $targetDir"
-  Write-Host $message -ForegroundColor Green
-  Show-Notification -Text $message
+  Set-ToolStatus @status -Text "Updated to $version ($($filterFiles.Count) files)"
   return 0
 }
 
@@ -188,7 +195,8 @@ function Get-TradeOverlay {
   param(
     [Parameter(Mandatory = $true)]
     [ValidateSet("poe1", "poe2")]
-    [string]$Target
+    [string]$Target,
+    [string]$StatusFile
   )
 
   # Exiled Exchange 2 is the PoE2 fork of Awakened PoE Trade; both publish a portable <Prefix>-<version>.exe
@@ -197,12 +205,13 @@ function Get-TradeOverlay {
     "poe2" { @{ Title = "Exiled Exchange 2"; Repo = "Kvan7/Exiled-Exchange-2"; AssetPrefix = "Exiled-Exchange-2"; Name = "exiled-exchange-2" } }
   }
   $destinationDir = "C:\BrunoLM\Games\PoE"
+  $status = @{ Path = $StatusFile; Label = $overlay.Title }
 
-  Write-Host "Fetching latest release from $($overlay.Repo)..." -ForegroundColor Cyan
+  Set-ToolStatus @status -Text "Fetching latest release from $($overlay.Repo)..."
   $tagName = gh release view --repo $overlay.Repo --json tagName --jq ".tagName"
 
   if ([string]::IsNullOrWhiteSpace($tagName)) {
-    Write-Error "Could not determine latest release of $($overlay.Repo)"
+    Set-ToolStatus @status -Failed -Text "Could not determine latest release of $($overlay.Repo)"
     return 1
   }
 
@@ -211,11 +220,11 @@ function Get-TradeOverlay {
 
   $workDir = New-TempDir
   try {
-    Write-Host "Downloading $assetName..." -ForegroundColor Cyan
+    Set-ToolStatus @status -Text "Downloading $assetName..."
     gh release download $tagName --repo $overlay.Repo --pattern $assetName --dir $workDir
     $assetFile = Join-Path $workDir $assetName
     if ($LASTEXITCODE -ne 0 -or -not (Test-Path -Path $assetFile)) {
-      Write-Error "Expected asset not found after download: $assetName"
+      Set-ToolStatus @status -Failed -Text "Expected asset not found after download: $assetName"
       return 1
     }
 
@@ -232,10 +241,8 @@ function Get-TradeOverlay {
   $versionFile = Join-Path $destinationDir "$($overlay.Name)-$version.txt"
   Set-Content -Path $versionFile -Value $version -Encoding ascii
 
-  $message = "Downloaded $assetName to $destinationFile"
-  Write-Host $message -ForegroundColor Green
-  Show-Notification -Text $message -Title $overlay.Title
+  Set-ToolStatus @status -Text "Updated to $version"
   return 0
 }
 
-exit (Invoke-PoeTools -Target $target)
+exit (Invoke-PoeTools -Target $target -StatusDir $StatusDir)

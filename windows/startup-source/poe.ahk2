@@ -27,18 +27,79 @@ F4:: SendChat("^{Enter}{Home}{Delete}/invite {Enter}")
         ShowError("Script not found:`n" script)
         return
     }
-    exitCode := RunWait('powershell.exe -ExecutionPolicy Bypass -File "' script '" ' arg, , "Hide")
-    if exitCode
-        ShowError("Failed to download tools (exit code: " exitCode ")")
+    statusDir := A_Temp "\poe-get-tools-status"
+    if DirExist(statusDir)
+        DirDelete(statusDir, true)
+    DirCreate(statusDir)
+
+    statuses := Map()
+    start := A_TickCount
+    refresh := () => ShowStatusToolTip("Downloading PoE tools" FormatElapsed(start), ReadToolStatuses(statusDir, statuses))
+    refresh()
+    ; RunWait lets timer threads run while it waits, so the tooltip keeps updating.
+    SetTimer(refresh, 250)
+    try
+        exitCode := RunWait('powershell.exe -ExecutionPolicy Bypass -File "' script '" ' arg ' -StatusDir "' statusDir '"', , "Hide")
+    finally
+        SetTimer(refresh, 0)
+
+    summary := ReadToolStatuses(statusDir, statuses)
+    DirDelete(statusDir, true)
+    if exitCode {
+        HideToolTip()
+        ShowError("Failed to download tools (exit code: " exitCode ")`n`n" summary)
+        return
+    }
+    ShowStatusToolTip("PoE tools updated" FormatElapsed(start), summary, 5000)
 }
 
 ^!+t:: {
-    exe := 'C:\BrunoLM\Games\PoE\' (IsPoe1Active() ? 'awakened-poe-trade.exe' : 'exiled-exchange-2.exe')
-    if !FileExist(exe) {
-        ShowError("File not found:`n" exe)
-        return
+    tools := IsPoe1Active()
+        ? [OverlayTool("Awakened PoE Trade", "awakened-poe-trade.exe")]
+        : [OverlayTool("Exiled Exchange 2", "exiled-exchange-2.exe"), PathOfBuildingTool()]
+    for tool in tools {
+        if !FileExist(tool.exe) {
+            ShowError("File not found:`n" tool.exe)
+            return
+        }
     }
-    Run('"' exe '"')
+
+    ; The overlay windows start hidden.
+    DetectHiddenWindows(true)
+    start := A_TickCount
+    for tool in tools {
+        tool.pid := 0
+        tool.failed := false
+        if WinExist(tool.window) {
+            tool.status := "already running"
+            continue
+        }
+        Run('"' tool.exe '"', tool.workDir, , &pid)
+        tool.pid := pid
+    }
+    loop {
+        launching := false
+        for tool in tools {
+            if !tool.pid
+                continue
+            UpdateLaunchStatus(tool, start)
+            if tool.pid
+                launching := true
+        }
+        if !launching
+            break
+        ShowStatusToolTip("Launching PoE tools" FormatElapsed(start), FormatToolStatuses(tools))
+        Sleep(250)
+    }
+
+    for tool in tools {
+        if tool.failed {
+            HideToolTip()
+            ShowError("Failed to launch PoE tools`n`n" FormatToolStatuses(tools))
+            return
+        }
+    }
+    ShowStatusToolTip("PoE tools ready" FormatElapsed(start), FormatToolStatuses(tools), 3000)
 }
 
 ^!+e:: {
@@ -60,7 +121,7 @@ F4:: SendChat("^{Enter}{Home}{Delete}/invite {Enter}")
     F3 — Type "ty" reply to last whisper (Enter to send)
     F4 — /invite last whisper
     Ctrl+Shift+Alt+D — Download filters and trade overlay
-    Ctrl+Shift+Alt+T — Launch Awakened PoE Trade (PoE 1) / Exiled Exchange 2 (PoE 2)
+    Ctrl+Shift+Alt+T — Launch Awakened PoE Trade (PoE 1) / Exiled Exchange 2 + Path of Building with Loupe (PoE 2)
     Ctrl+Shift+Alt+E — Open filter folder in VS Code
     Ctrl+Shift+Alt+/ — Show this help
     )", "PoE Hotkeys")
@@ -113,5 +174,75 @@ SendChat(keys) {
     SendInput(keys)
     KeyWait(A_ThisHotkey)
 }
+
+; The portable exe unpacks the app into %TEMP% and runs it as "<name>.exe", staying alive until it exits.
+OverlayTool(name, file) {
+    appExe := name ".exe"
+    return { name: name, exe: 'C:\BrunoLM\Games\PoE\' file, workDir: "", window: "ahk_class Chrome_WidgetWin_1 ahk_exe " appExe, unpackedExe: appExe }
+}
+
+; The Path of Building fork that loads Loupe (Shift+B / Shift+C in PoE 2). Matching the window by full exe
+; path keeps a regular Path of Building install from counting as this one.
+PathOfBuildingTool() {
+    repo := "B:\games\poe\poe2\PathOfBuilding-PoE2"
+    exe := repo "\runtime\Path{space}of{space}Building-PoE2.exe"
+    return { name: "Path of Building (Loupe)", exe: exe, workDir: repo, window: "ahk_class GLFW30 ahk_exe " exe, unpackedExe: "" }
+}
+
+; Clears tool.pid once the tool has opened its window or failed.
+UpdateLaunchStatus(tool, start) {
+    if WinExist(tool.window) {
+        tool.status := "running"
+        tool.pid := 0
+        return
+    }
+    if !ProcessExist(tool.pid) {
+        tool.status := "exited before opening its window"
+        tool.failed := true
+        tool.pid := 0
+        return
+    }
+    if A_TickCount - start > 60000 {
+        tool.status := "no window after 60s"
+        tool.failed := true
+        tool.pid := 0
+        return
+    }
+    tool.status := tool.unpackedExe && !ProcessExist(tool.unpackedExe) ? "unpacking..." : "starting..."
+}
+
+FormatToolStatuses(tools) {
+    text := ""
+    for tool in tools
+        text .= (text ? "`n" : "") tool.name ": " tool.status
+    return text
+}
+
+; Keeps the last line read per status file: a read can race poe-get-tools.ps1 rewriting it.
+ReadToolStatuses(dir, statuses) {
+    Loop Files dir "\*.txt" {
+        try
+            line := Trim(FileRead(A_LoopFileFullPath, "UTF-8"), " `r`n")
+        catch
+            continue
+        if line
+            statuses[A_LoopFileName] := line
+    }
+    text := ""
+    for , line in statuses
+        text .= (text ? "`n" : "") line
+    return text
+}
+
+; A hideAfterMs of 0 keeps the tooltip up and cancels any pending hide from an earlier one.
+ShowStatusToolTip(title, body, hideAfterMs := 0) {
+    CoordMode("ToolTip", "Screen")
+    ToolTip(body ? title "`n" body : title, 10, 10)
+    SetTimer(HideToolTip, hideAfterMs ? -hideAfterMs : 0)
+}
+
+FormatElapsed(start) => " (" Round((A_TickCount - start) / 1000) "s)"
+
+HideToolTip() => ToolTip()
 
 ShowError(message) => MsgBox(message, "Error", "Iconx")
